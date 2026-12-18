@@ -1,0 +1,11 @@
+{
+  "name": "horanadu-temple-3d",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Interactive 3D model and live 3D map of the Horanadu Annapoorneshwari temple",
+  "scripts": {
+    "dev": "npx --yes serve public -l 3000",
+    "check": "node --check public/temple.js"
+  },
+  "license": "MIT"
+}

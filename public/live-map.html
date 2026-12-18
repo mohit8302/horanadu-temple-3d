@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Horanadu live 3D map</title>
+<meta name="description" content="The Horanadu temple 3D model on live satellite imagery and terrain.">
+<link rel="icon" href="/favicon.svg">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Kannada:wght@400;600;700&family=Anek+Latin:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<style>
+*{box-sizing:border-box}html,body,#map{height:100%;margin:0}body{font:16px/1.5 "Anek Latin","Anek Kannada",system-ui,sans-serif;color:#10283a}
+header{position:fixed;left:24px;top:18px;color:#fff;text-shadow:0 1px 14px #0b334e,0 0 3px #0b334e;pointer-events:none}h1{margin:0;font-size:clamp(26px,4vw,42px);line-height:1.05}header p{margin:4px 0 0;font-weight:600}
+#card{position:fixed;left:16px;bottom:16px;width:min(380px,calc(100vw - 32px));background:#f7fbfd;border-radius:12px;overflow:hidden;box-shadow:0 10px 40px #0b334e66}#info{padding:16px 20px}h2{margin:0 0 4px;font-size:24px;line-height:1.1}#info p{margin:0}
+#nav{display:flex;align-items:center;background:#12537d;color:#fff}#nav button,#roof{font:inherit;font-weight:600;min-height:50px;padding:0 18px;border:0;background:none;color:#fff;cursor:pointer}#nav span{flex:1;text-align:center}button:focus-visible{outline:3px solid #f2b632;outline-offset:-3px}
+#roof{position:fixed;right:60px;top:10px;min-height:44px;background:#0b334e;border-radius:8px}#roof[aria-pressed=true]{background:#f2b632;color:#0b334e}
+#back{position:fixed;right:190px;top:10px;min-height:44px;display:flex;align-items:center;padding:0 16px;background:#f7fbfd;color:#0b334e;font-weight:600;border-radius:8px;text-decoration:none}@media(max-width:600px){#back{top:60px;right:60px}#roof{top:110px}}
+#msg{position:fixed;left:50%;top:100px;transform:translateX(-50%);background:#0b334e;color:#fff;padding:10px 18px;border-radius:8px}#msg:empty{display:none}
+</style></head><body>
+<div id="map"></div><header><h1>Horanadu, live 3D map</h1><p lang="kn">ಶ್ರೀ ಅನ್ನಪೂರ್ಣೇಶ್ವರಿ ದೇವಸ್ಥಾನ, ಹೊರನಾಡು</p></header><a id="back" href="/">3D model</a><button id="roof" aria-pressed="false">Lift roofs</button><div id="msg">Loading satellite and terrain…</div>
+<section id="card"><div id="info"><h2 id="name"></h2><p id="text"></p></div><div id="nav"><button id="prev">Back</button><span id="count"></span><button id="next">Next</button></div></section>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script src="/temple.js"></script>
+<script>
+{
+/* ---- CONFIG: swap providers here. Before a public launch, replace the satellite URL with one from your own key. ---- */
+const CONFIG = {
+  satellite: { tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], maxzoom: 18, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' },
+  // MapTiler (free key): { tiles: ['https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key=YOUR_KEY'], maxzoom: 20, attribution: '© MapTiler © OpenStreetMap contributors' }
+  terrain: { tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', maxzoom: 14, attribution: 'Terrain: Mapzen / AWS open data' },
+  shift: { east: -4, south: -7 }, // metres: lines the model up with Esri imagery; use 0,0 and re-check for other providers
+};
+const $ = i => document.getElementById(i), { ORIGIN, STOPS } = Horanadu;
+const mLat = 1 / 111320, mLng = 1 / (111320 * Math.cos(ORIGIN.lat * Math.PI / 180));
+const ll = (x, z) => [ORIGIN.lng + (x + CONFIG.shift.east) * mLng, ORIGIN.lat - (z + CONFIG.shift.south) * mLat];
+const map = window.map = new maplibregl.Map({ container: 'map', center: ll(35, 5), zoom: 15, pitch: 60, bearing: -52, maxPitch: 82, maxZoom: 21.5, centerClampedToGround: false, elevation: ORIGIN.elevation, canvasContextAttributes: { antialias: true },
+  style: { version: 8, sources: { sat: { type: 'raster', tileSize: 256, ...CONFIG.satellite }, dem: { type: 'raster-dem', tileSize: 256, ...CONFIG.terrain } },
+    layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#3d5a34' } }, { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0 } }],
+    terrain: { source: 'dem', exaggeration: 1 }, sky: { 'sky-color': '#5fa0cc', 'horizon-color': '#dceaec', 'fog-color': '#cfdfe2', 'fog-ground-blend': .85, 'sky-horizon-blend': .7 } } });
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+
+let temple, at = 0, ground = ORIGIN.elevation; // camera pivots at the plaza's height, so flights never depend on terrain loading
+const layer = { id: 'temple', type: 'custom', renderingMode: '3d',
+  onAdd(m, gl) {
+    this.cam = new THREE.Camera(); this.scene = new THREE.Scene(); temple = Horanadu.build(THREE, { onChange: () => m.triggerRepaint() }); this.scene.add(temple.group); Object.values(temple.mats).forEach(x => { x.roughness = 1; x.metalness = 0; }); // shared-camera trick breaks highlights
+    this.scene.add(new THREE.HemisphereLight(0xdcefff, 0x6b7150, .6)); const sun = new THREE.DirectionalLight(0xfff0d2, 1.2); sun.position.set(210, 190, 130); this.scene.add(sun);
+    this.r = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true }); this.r.autoClear = false; this.r.outputEncoding = THREE.sRGBEncoding; this.r.toneMapping = THREE.ACESFilmicToneMapping;
+  },
+  render(gl, args) {
+    // stand the plaza on the real ground in front of the gopuram
+    const g = map.queryTerrainElevation(ll(66, 4)); if (g) ground = g;
+    const c = maplibregl.MercatorCoordinate.fromLngLat(ll(0, 0), ground), s = c.meterInMercatorCoordinateUnits();
+    const model = new THREE.Matrix4().makeTranslation(c.x, c.y, c.z).scale(new THREE.Vector3(s, -s, s)).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+    this.cam.projectionMatrix = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix).multiply(model);
+    this.r.resetState(); this.r.render(this.scene, this.cam);
+  } };
+const roof = on => { temple && temple.openRoof(on); $('roof').setAttribute('aria-pressed', on); map.triggerRepaint(); };
+function go(i, jump) { at = (i + STOPS.length) % STOPS.length; const s = STOPS[at]; $('name').textContent = s.name; $('text').textContent = s.text; $('count').textContent = `${at + 1} of ${STOPS.length}`; roof(!!s.open);
+  const o = { center: ll(s.look[0], s.look[2]), elevation: ground, ...s.map }; jump ? map.jumpTo(o) : map.flyTo({ ...o, duration: 3200, essential: false }); }
+$('next').onclick = () => go(at + 1); $('prev').onclick = () => go(at - 1); $('roof').onclick = () => roof($('roof').getAttribute('aria-pressed') !== 'true');
+window.go = go;
+map.on('load', () => { map.addLayer(layer); go(0, true); map.once('idle', () => { $('msg').textContent = ''; go(at, true); }); });
+map.on('error', e => { console.warn(e.error && e.error.message); $('msg').textContent = 'Some map tiles did not load. Check your connection or the provider key.'; setTimeout(() => $('msg').textContent = '', 6000); });
+}
+</script></body></html>
